@@ -63,6 +63,13 @@ form.addEventListener('submit',event=>{
   const prompt=editor.innerText.trim();
   if(!prompt)return;
   window.__pmFixture.submissions++;
+  // Test-only fault: accept one synthetic form submission but withhold its
+  // visible user-turn witness. The worker must never infer success from this.
+  if(prompt==='PM fixture: unconfirmed submission recovery'){
+    window.__pmFixture.unconfirmed=(window.__pmFixture.unconfirmed||0)+1;
+    editor.replaceChildren(document.createElement('p'));
+    return;
+  }
   if(location.pathname.endsWith('/project')){
     history.pushState({},'', '/g/g-p-browserfixture/c/seeded-fixture-'+window.__pmFixture.submissions);
   }
@@ -322,6 +329,80 @@ try{
     assert.deepEqual(await snapshotFixtures(),beforeFixture,'Completed fixture sends must not replay after worker suspension');
     console.log('PM MV3 lifecycle PASSED: completed job, board, fleet and history persisted; no synthetic submission replay.');
   }finally{await recoveredPanel?.close();}
+
+  // Test suspension DURING an actual synthetic submission's verification
+  // window. The fixture has accepted the click but intentionally hides proof.
+  const faultPrompt='PM fixture: unconfirmed submission recovery';
+  const openPanel=async()=>{
+    const view=await context.newPage();
+    try{await view.goto('chrome-extension://'+extensionId+'/panel.html',{waitUntil:'domcontentloaded'});return view;}
+    catch(error){await view.close();throw error;}
+  };
+  const rpcFrom=(view,type,payload={})=>view.evaluate(({type,payload})=>
+    chrome.runtime.sendMessage({type,...payload}),{type,payload});
+  const faultSnapshot=async()=>Promise.all(context.pages().filter(p=>p.url().startsWith(origin+'/')).map(async p=>({
+    url:p.url(),
+    ...await p.evaluate(()=>({
+      submissions:window.__pmFixture.submissions,
+      unconfirmed:window.__pmFixture.unconfirmed||0,
+      messages:[...document.querySelectorAll('[data-message-author-role="user"]')].map(el=>el.textContent)
+    }))
+  })));
+  const poll=async(fn,predicate,label,timeout)=>{
+    const deadline=Date.now()+timeout;
+    do{
+      const value=await fn();
+      if(predicate(value))return value;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }while(Date.now()<deadline);
+    throw Error('Timed out waiting for '+label);
+  };
+  let faultPanel=await openPanel();
+  try{
+    const started=await rpcFrom(faultPanel,'PM_START',{tabId:projectTabId,config:{
+      mode:'existing',target:1,newCount:0,prompt:faultPrompt,
+      effort:'High',delaySeconds:2,loadTimeoutSeconds:30,keepTabs:true
+    }});
+    assert.equal(started.ok,true,JSON.stringify(started));
+    const accepted=await poll(faultSnapshot,rows=>rows.some(r=>r.unconfirmed===1),
+      'synthetic submission without witness',30000);
+    assert.equal(accepted.reduce((n,r)=>n+r.unconfirmed,0),1);
+    const sending=await poll(()=>rpcFrom(faultPanel,'PM_GET_JOB'),r=>
+      r.job?.status==='running'&&r.job.current?.phase==='sending'&&r.job.current?.stage==='verifying',
+      'persisted verifying phase',5000);
+    const token=sending.job.current.attemptToken,jobId=sending.job.id;
+    assert.ok(token);
+    assert.equal(sending.job.completed,0);
+    await faultPanel.close();
+    faultPanel=null;
+    faultPanel=await withSuspendedWorker(context,{
+      scriptURL:'chrome-extension://'+extensionId+'/background.js',
+      scopeURL:'chrome-extension://'+extensionId+'/'
+    },async()=>{
+      const view=await openPanel();
+      try{
+        const recovered=await rpcFrom(view,'PM_GET_JOB');
+        assert.equal(recovered.job.id,jobId);
+        assert.equal(recovered.job.current?.attemptToken,token,'Same in-flight attempt must survive worker suspension');
+        assert.equal(recovered.job.current?.phase,'sending');
+        assert.equal(recovered.job.completed,0);
+        return view;
+      }catch(error){await view.close();throw error;}
+    });
+    const paused=await poll(()=>rpcFrom(faultPanel,'PM_GET_JOB'),r=>
+      r.job?.id===jobId&&r.job.status==='paused'&&r.job.results?.length===1,
+      'unconfirmed submission attention state',40000);
+    assert.equal(paused.job.completed,0,'Missing proof must not become a success');
+    assert.equal(paused.job.failed,1);
+    assert.equal(paused.job.results[0].uncertain,true);
+    assert.equal(paused.job.results[0].reasonCode,'unconfirmed');
+    assert.equal(paused.job.index,1);
+    assert.deepEqual(await faultSnapshot(),accepted,'Recovery must not duplicate or replace synthetic submissions');
+    await new Promise(resolve=>setTimeout(resolve,4000));
+    assert.deepEqual(await faultSnapshot(),accepted);
+    assert.equal((await rpcFrom(faultPanel,'PM_GET_JOB')).job.status,'paused');
+    console.log('PM in-flight MV3 safety PASSED: one synthetic submission, preserved attempt, missing proof paused without replay.');
+  }finally{await faultPanel?.close();}
 
   console.log('PM Chromium smoke PASSED: Project OS mission, milestone, workstream status and targeted dispatch.');
   console.log('PM Chromium smoke PASSED: Project health, High picker, ProseMirror edit, exactly one Send click,');
