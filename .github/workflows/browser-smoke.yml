@@ -5,6 +5,7 @@ on:
     paths:
       - 'extension/**'
       - 'tests/browser-smoke.mjs'
+      - 'tests/mv3-lifecycle.mjs'
       - '.github/workflows/browser-smoke.yml'
   pull_request:
   workflow_dispatch:

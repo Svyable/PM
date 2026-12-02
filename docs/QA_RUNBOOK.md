@@ -2,6 +2,9 @@
 
 ## Offline CI baseline
 
+The Chromium smoke also stops the exact MV3 service worker using the lifecycle helper copied from [Chat Command's validated implementation](https://github.com/Svyable/chat-command/blob/75f4f69e5c695585e780ee1106efc1e3576a7821/tests/mv3-lifecycle.mjs). After an ordinary panel wake, it compares completed job, board, fleet, run history and per-page synthetic submission counters, including a bounded four-second observation window. This covers completed-job recovery only, not suspension during an uncertain send, interruption mid-write, browser crash or authenticated ChatGPT behavior. The separate signed-in acceptance gates remain unchanged.
+
+
 The installed-extension smoke uses Playwright 1.65.2 (test-only), Node 22, bundled Chromium and Xvfb on Ubuntu 24.04. To reproduce on Ubuntu: `npm install --no-save --no-package-lock playwright@1.65.2`, `npx playwright install --with-deps chromium`, then `xvfb-run -a node tests/browser-smoke.mjs`. The fixture uses a temporary extension copy and a loopback HTTP origin, not a signed-in ChatGPT account. Keep the automated smoke and authenticated acceptance gates distinct. Upstream: [Playwright release](https://github.com/microsoft/playwright/releases/tag/v1.65.2).
 
 This runbook is for a maintainer testing PM on a ChatGPT account they are authorized to control. Mock DOM tests are NOT sufficient for v1 acceptance.

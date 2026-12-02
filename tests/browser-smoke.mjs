@@ -1,3 +1,4 @@
+import {withSuspendedWorker} from './mv3-lifecycle.mjs';
 /**
  * PM real-Chromium smoke, with a synthetic ChatGPT-compatible DOM.
  * NO real ChatGPT login or network calls. Run under xvfb with an unpacked
@@ -268,6 +269,59 @@ try{
     'PM browser smoke: selected project workstream.');
   const historyData=await send('PM_HISTORY_GET',{tabId:projectTabId});
   assert.ok(historyData.runs.length>=3,'Project OS records completed runs locally');
+
+  // Reuse the tested Chat Command driver against this extension's distinct
+  // headed Chromium/loopback fixture. Only completed runs are tested here.
+  const beforeJob=await send('PM_GET_JOB');
+  assert.equal(beforeJob.ok,true);
+  assert.equal(beforeJob.job.status,'done');
+  const beforeBoard=await send('PM_BOARD_GET',{tabId:projectTabId});
+  const beforeFleet=await send('PM_GET_FLEET',{tabId:projectTabId});
+  assert.equal(beforeBoard.ok,true);
+  assert.equal(beforeFleet.ok,true);
+  const fixturePages=context.pages().filter(p=>p.url().startsWith(origin+'/'));
+  async function snapshotFixtures(){
+    const pages=context.pages().filter(p=>p.url().startsWith(origin+'/'));
+    assert.deepEqual(pages,fixturePages,'Worker recovery must not open or replace conversation tabs');
+    return Promise.all(pages.map(async p=>({
+      url:p.url(),
+      ...await p.evaluate(()=>({
+        submissions:window.__pmFixture.submissions,
+        messages:[...document.querySelectorAll('[data-message-author-role="user"]')].map(el=>el.textContent)
+      }))
+    })));
+  }
+  const beforeFixture=await snapshotFixtures();
+  assert.ok(beforeFixture.some(p=>p.submissions===1),'At least one real synthetic submission must be recorded');
+  assert.ok(beforeFixture.every(p=>p.submissions<=1),'Fixture runs must not duplicate a submission');
+  await extensionPage.close(); // stop the original panel's refresh polling
+  let recoveredPanel;
+  try{
+    recoveredPanel=await withSuspendedWorker(context,{
+      scriptURL:'chrome-extension://'+extensionId+'/background.js',
+      scopeURL:'chrome-extension://'+extensionId+'/'
+    },async()=>{
+      const panel=await context.newPage();
+      try{
+        await panel.goto('chrome-extension://'+extensionId+'/panel.html',{waitUntil:'domcontentloaded'});
+        const reply=await panel.evaluate(()=>chrome.runtime.sendMessage({type:'PM_GET_JOB'}));
+        assert.deepEqual(reply,beforeJob,'Completed job must survive worker recovery');
+        return panel;
+      }catch(error){await panel.close();throw error;}
+    });
+    const rpc=(type,payload={})=>recoveredPanel.evaluate(({type,payload})=>chrome.runtime.sendMessage({type,...payload}),{type,payload});
+    assert.deepEqual(await rpc('PM_BOARD_GET',{tabId:projectTabId}),beforeBoard);
+    assert.deepEqual(await rpc('PM_GET_FLEET',{tabId:projectTabId}),beforeFleet);
+    const recoveredHistory=await rpc('PM_HISTORY_GET',{tabId:projectTabId});
+    assert.equal(recoveredHistory.ok,true);
+    assert.deepEqual(recoveredHistory.runs,historyData.runs);
+    // Observe beyond the 1s/3.5s tab-update verification delays. This is a
+    // bounded duplicate check, not proof of indefinite or uncertain-send safety.
+    await new Promise(resolve=>setTimeout(resolve,4000));
+    assert.deepEqual(await rpc('PM_GET_JOB'),beforeJob);
+    assert.deepEqual(await snapshotFixtures(),beforeFixture,'Completed fixture sends must not replay after worker suspension');
+    console.log('PM MV3 lifecycle PASSED: completed job, board, fleet and history persisted; no synthetic submission replay.');
+  }finally{await recoveredPanel?.close();}
 
   console.log('PM Chromium smoke PASSED: Project OS mission, milestone, workstream status and targeted dispatch.');
   console.log('PM Chromium smoke PASSED: Project health, High picker, ProseMirror edit, exactly one Send click,');
