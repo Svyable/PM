@@ -1,5 +1,9 @@
 # PM v1 Authenticated Browser QA Runbook
 
+## Offline CI baseline
+
+The installed-extension smoke uses Playwright 1.65.2 (test-only), Node 22, bundled Chromium and Xvfb on Ubuntu 24.04. To reproduce on Ubuntu: `npm install --no-save --no-package-lock playwright@1.65.2`, `npx playwright install --with-deps chromium`, then `xvfb-run -a node tests/browser-smoke.mjs`. The fixture uses a temporary extension copy and a loopback HTTP origin, not a signed-in ChatGPT account. Keep the automated smoke and authenticated acceptance gates distinct. Upstream: [Playwright release](https://github.com/microsoft/playwright/releases/tag/v1.65.2).
+
 This runbook is for a maintainer testing PM on a ChatGPT account they are authorized to control. Mock DOM tests are NOT sufficient for v1 acceptance.
 
 ## Preparation
