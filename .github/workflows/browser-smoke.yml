@@ -21,7 +21,7 @@ jobs:
           node-version: '22'
       - name: Install Playwright test browser
         run: |
-          npm install --no-save --no-package-lock playwright@1.57.0
+          npm install --no-save --no-package-lock playwright@1.65.2
           npx playwright install --with-deps chromium
       - name: Run PM unpacked MV3 extension against a local synthetic ChatGPT DOM
         run: xvfb-run -a node tests/browser-smoke.mjs
