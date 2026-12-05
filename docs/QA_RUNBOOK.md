@@ -2,6 +2,8 @@
 
 ## Offline CI baseline
 
+Failure-only CI evidence captures accessibility text from at most eight exact loopback fixture pages, with 32 KiB per page and a three-day artifact retention. Cross-origin frames are excluded. No screenshots, console text, storage or network bodies are collected. This is only for the disposable synthetic harness; never enable it for authenticated QA. Capture errors are best-effort and the original test exception is rethrown. See [Playwright locator ariaSnapshot](https://playwright.dev/docs/api/class-locator#locator-aria-snapshot).
+
 The Chromium smoke also stops the exact MV3 service worker using the lifecycle helper copied from [Chat Command's validated implementation](https://github.com/Svyable/chat-command/blob/75f4f69e5c695585e780ee1106efc1e3576a7821/tests/mv3-lifecycle.mjs). After an ordinary panel wake, it compares completed job, board, fleet, run history and per-page synthetic submission counters, including a bounded four-second observation window. This covers completed-job recovery only, not suspension during an uncertain send, interruption mid-write, browser crash or authenticated ChatGPT behavior. A second offline fault case accepts one synthetic form submission but suppresses its rendered user-turn witness. The test requires the persisted verifying phase before suspending the service worker, the same attempt token after waking it, and an eventual uncertain/paused result with zero completed submissions and unchanged fixture counters. This exercises suspension during a verification window, not arbitrary interruption at every possible instruction or live-site behavior. The separate signed-in acceptance gates remain unchanged.
 
 
