@@ -1,3 +1,4 @@
+import {collectFixtureEvidence} from './browser-diagnostics.mjs';
 import {withSuspendedWorker} from './mv3-lifecycle.mjs';
 /**
  * PM real-Chromium smoke, with a synthetic ChatGPT-compatible DOM.
@@ -407,6 +408,12 @@ try{
   console.log('PM Chromium smoke PASSED: Project OS mission, milestone, workstream status and targeted dispatch.');
   console.log('PM Chromium smoke PASSED: Project health, High picker, ProseMirror edit, exactly one Send click,');
   console.log('verified existing thread + new role-specific Project chat + locally saved fleet ledger.');
+}catch(error){
+  if(context&&process.env.PM_FIXTURE_EVIDENCE_DIR){
+    try{await collectFixtureEvidence(context,{origin,directory:process.env.PM_FIXTURE_EVIDENCE_DIR});}
+    catch{console.error('Fixture evidence collection failed');}
+  }
+  throw error;
 }finally{
   await context?.close();
   await new Promise(done=>server.close(done));

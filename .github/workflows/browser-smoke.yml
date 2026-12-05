@@ -6,6 +6,7 @@ on:
       - 'extension/**'
       - 'tests/browser-smoke.mjs'
       - 'tests/mv3-lifecycle.mjs'
+      - 'tests/browser-diagnostics*.mjs'
       - '.github/workflows/browser-smoke.yml'
   pull_request:
   workflow_dispatch:
@@ -24,5 +25,16 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.65.2
           npx playwright install --with-deps chromium
+      - name: Test fixture evidence collector
+        run: node --test tests/browser-diagnostics.test.mjs
       - name: Run PM unpacked MV3 extension against a local synthetic ChatGPT DOM
+        env:
+          PM_FIXTURE_EVIDENCE_DIR: ${{ runner.temp }}/pm-fixture-evidence
         run: xvfb-run -a node tests/browser-smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: pm-fixture-failure-evidence
+          path: ${{ runner.temp }}/pm-fixture-evidence
+          retention-days: 3
+          if-no-files-found: ignore
