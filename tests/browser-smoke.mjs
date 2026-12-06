@@ -1,3 +1,4 @@
+import {collectFixtureEvidence} from './browser-diagnostics.mjs';
 import {withSuspendedWorker} from './mv3-lifecycle.mjs';
 /**
  * PM real-Chromium smoke, with a synthetic ChatGPT-compatible DOM.
@@ -130,6 +131,36 @@ try{
   worker.on('console',m=>{if(m.type()==='error')console.error('Extension worker error:',m.text());});
   const projectPage=await context.newPage();
   await projectPage.goto(projectUrl,{waitUntil:'domcontentloaded'});
+  // Opt-in CI canary: exercise the actual catch/teardown path, not a mock
+  // of the collector. No dispatch, live origin, or account is involved.
+  if(process.env.PM_FIXTURE_EVIDENCE_CANARY==='1'){
+    assert.ok(process.env.PM_FIXTURE_EVIDENCE_DIR,'Canary requires its own evidence directory');
+    const alternate='http://127.0.0.1:'+(port===43211?43212:43211);
+    await context.route(alternate+'/**',route=>route.fulfill({
+      contentType:'text/html',body:'<h1>EXCLUDED_OTHER_ORIGIN_CANARY</h1>'
+    }));
+    await projectPage.locator('body').evaluate(body=>{
+      const heading=document.createElement('h2');
+      heading.textContent='PM synthetic evidence canary';
+      body.append(heading);
+    });
+    const foreign=await context.newPage();
+    await foreign.goto(alternate+'/');
+    await foreign.getByRole('heading',{name:'EXCLUDED_OTHER_ORIGIN_CANARY'}).waitFor();
+    const framed=await context.newPage();
+    await framed.goto(projectUrl);
+    await framed.evaluate(url=>{
+      const heading=document.createElement('h2');
+      heading.textContent='EXCLUDED_CROSS_FRAME_CANARY';
+      document.body.append(heading);
+      const frame=document.createElement('iframe');
+      frame.dataset.evidenceCanary='1';
+      frame.src=url;
+      document.body.append(frame);
+    },alternate+'/');
+    await framed.frameLocator('iframe[data-evidence-canary]').getByRole('heading',{name:'EXCLUDED_OTHER_ORIGIN_CANARY'}).waitFor();
+    assert.fail('PM_FIXTURE_EVIDENCE_CANARY');
+  }
   const extensionPage=await context.newPage();
   await extensionPage.goto('chrome-extension://'+extensionId+'/panel.html',{waitUntil:'domcontentloaded'});
   const projectTabId=await extensionPage.evaluate(async(url)=>{
@@ -407,6 +438,12 @@ try{
   console.log('PM Chromium smoke PASSED: Project OS mission, milestone, workstream status and targeted dispatch.');
   console.log('PM Chromium smoke PASSED: Project health, High picker, ProseMirror edit, exactly one Send click,');
   console.log('verified existing thread + new role-specific Project chat + locally saved fleet ledger.');
+}catch(error){
+  if(context&&process.env.PM_FIXTURE_EVIDENCE_DIR){
+    try{await collectFixtureEvidence(context,{origin,directory:process.env.PM_FIXTURE_EVIDENCE_DIR});}
+    catch{console.error('Fixture evidence collection failed');}
+  }
+  throw error;
 }finally{
   await context?.close();
   await new Promise(done=>server.close(done));
