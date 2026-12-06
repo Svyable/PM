@@ -27,6 +27,37 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Test fixture evidence collector
         run: node --test tests/browser-diagnostics.test.mjs
+      - name: Prove fixture evidence on an intentional Chromium failure
+        id: evidence-canary
+        env:
+          PM_FIXTURE_EVIDENCE_CANARY: '1'
+          PM_FIXTURE_EVIDENCE_DIR: ${{ runner.temp }}/pm-fixture-evidence-canary
+        run: |
+          if xvfb-run -a node tests/browser-smoke.mjs > "$RUNNER_TEMP/pm-evidence-canary.log" 2>&1; then
+            echo "Expected the deliberate assertion to fail"
+            exit 1
+          fi
+          grep -F 'AssertionError [ERR_ASSERTION]: PM_FIXTURE_EVIDENCE_CANARY' "$RUNNER_TEMP/pm-evidence-canary.log"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFile,readdir} from 'node:fs/promises';
+          import {join} from 'node:path';
+          const dir=process.env.PM_FIXTURE_EVIDENCE_DIR;
+          assert.deepEqual((await readdir(dir)).sort(),['index.json','page-0.txt']);
+          assert.deepEqual(JSON.parse(await readFile(join(dir,'index.json'),'utf8')),[{page:0,snapshot:true}]);
+          const bytes=await readFile(join(dir,'page-0.txt'));
+          assert.ok(bytes.length>0&&bytes.length<=32768);
+          assert.match(bytes.toString('utf8'),/PM synthetic evidence canary/);
+          assert.doesNotMatch(bytes.toString('utf8'),/EXCLUDED_OTHER_ORIGIN_CANARY|EXCLUDED_CROSS_FRAME_CANARY/);
+          console.log('Evidence canary PASSED: original assertion, one allowed snapshot, excluded origins/frames, bounded bytes.');
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: steps.evidence-canary.outcome == 'success'
+        with:
+          name: pm-fixture-evidence-canary
+          path: ${{ runner.temp }}/pm-fixture-evidence-canary
+          retention-days: 3
+          if-no-files-found: error
       - name: Run PM unpacked MV3 extension against a local synthetic ChatGPT DOM
         env:
           PM_FIXTURE_EVIDENCE_DIR: ${{ runner.temp }}/pm-fixture-evidence

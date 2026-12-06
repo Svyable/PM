@@ -131,6 +131,36 @@ try{
   worker.on('console',m=>{if(m.type()==='error')console.error('Extension worker error:',m.text());});
   const projectPage=await context.newPage();
   await projectPage.goto(projectUrl,{waitUntil:'domcontentloaded'});
+  // Opt-in CI canary: exercise the actual catch/teardown path, not a mock
+  // of the collector. No dispatch, live origin, or account is involved.
+  if(process.env.PM_FIXTURE_EVIDENCE_CANARY==='1'){
+    assert.ok(process.env.PM_FIXTURE_EVIDENCE_DIR,'Canary requires its own evidence directory');
+    const alternate='http://127.0.0.1:'+(port===43211?43212:43211);
+    await context.route(alternate+'/**',route=>route.fulfill({
+      contentType:'text/html',body:'<h1>EXCLUDED_OTHER_ORIGIN_CANARY</h1>'
+    }));
+    await projectPage.locator('body').evaluate(body=>{
+      const heading=document.createElement('h2');
+      heading.textContent='PM synthetic evidence canary';
+      body.append(heading);
+    });
+    const foreign=await context.newPage();
+    await foreign.goto(alternate+'/');
+    await foreign.getByRole('heading',{name:'EXCLUDED_OTHER_ORIGIN_CANARY'}).waitFor();
+    const framed=await context.newPage();
+    await framed.goto(projectUrl);
+    await framed.evaluate(url=>{
+      const heading=document.createElement('h2');
+      heading.textContent='EXCLUDED_CROSS_FRAME_CANARY';
+      document.body.append(heading);
+      const frame=document.createElement('iframe');
+      frame.dataset.evidenceCanary='1';
+      frame.src=url;
+      document.body.append(frame);
+    },alternate+'/');
+    await framed.frameLocator('iframe[data-evidence-canary]').getByRole('heading',{name:'EXCLUDED_OTHER_ORIGIN_CANARY'}).waitFor();
+    assert.fail('PM_FIXTURE_EVIDENCE_CANARY');
+  }
   const extensionPage=await context.newPage();
   await extensionPage.goto('chrome-extension://'+extensionId+'/panel.html',{waitUntil:'domcontentloaded'});
   const projectTabId=await extensionPage.evaluate(async(url)=>{
