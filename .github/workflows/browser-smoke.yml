@@ -7,6 +7,7 @@ on:
       - 'tests/browser-smoke.mjs'
       - 'tests/mv3-lifecycle.mjs'
       - 'tests/browser-diagnostics*.mjs'
+      - 'tests/browser-receipts*.mjs'
       - '.github/workflows/browser-smoke.yml'
   pull_request:
   workflow_dispatch:
@@ -25,8 +26,8 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.65.2
           npx playwright install --with-deps chromium
-      - name: Test fixture evidence collector
-        run: node --test tests/browser-diagnostics.test.mjs
+      - name: Test fixture evidence and independent receipt counter
+        run: node --test tests/browser-diagnostics.test.mjs tests/browser-receipts.test.mjs
       - name: Prove fixture evidence on an intentional Chromium failure
         id: evidence-canary
         env:
