@@ -50,6 +50,25 @@ li{padding:10px}
 const form=document.getElementById('composer-form');
 const editor=form.querySelector('[contenteditable]');
 window.__pmFixture={submissions:0};
+// Test-only witness handoff across a REAL document replacement. This storage
+// belongs to the disposable loopback origin, not to the extension or ChatGPT.
+const reloadKey='pm-fixture:accepted-before-reload';
+function appendUserTurn(prompt,id){
+  const turn=document.createElement('div');
+  turn.setAttribute('data-message-author-role','user');
+  turn.setAttribute('data-message-id',id);
+  turn.className='user-turn';turn.textContent=prompt;
+  document.getElementById('messages').append(turn);
+}
+const handoff=sessionStorage.getItem(reloadKey);
+if(handoff){
+  sessionStorage.removeItem(reloadKey);
+  const accepted=JSON.parse(handoff);
+  if(accepted.path!==location.pathname)throw Error('Fixture reload changed conversation');
+  window.__pmFixture.submissions=1;
+  window.__pmFixture.reloadedWitness=true;
+  appendUserTurn(accepted.prompt,'fixture-reloaded-1');
+}
 const effortTrigger=document.getElementById('effort-trigger');
 const effortMenu=document.getElementById('effort-menu');
 effortTrigger.addEventListener('click',()=>{effortMenu.hidden=!effortMenu.hidden;});
@@ -75,14 +94,18 @@ form.addEventListener('submit',event=>{
     editor.replaceChildren(document.createElement('p'));
     return;
   }
+  // Exercise a lost content-script context after an accepted Send. The
+  // original document NEVER receives a visible user-turn witness. The next
+  // document alone reconstructs it, without submitting again.
+  if(prompt==='PM browser smoke: continue existing.'&&location.pathname.endsWith('/c/thread-one')){
+    sessionStorage.setItem(reloadKey,JSON.stringify({path:location.pathname,prompt}));
+    location.reload();
+    return;
+  }
   if(location.pathname.endsWith('/project')){
     history.pushState({},'', '/g/g-p-browserfixture/c/seeded-fixture-'+window.__pmFixture.submissions);
   }
-  const turn=document.createElement('div');
-  turn.setAttribute('data-message-author-role','user');
-  turn.setAttribute('data-message-id','fixture-'+window.__pmFixture.submissions);
-  turn.className='user-turn';turn.textContent=prompt;
-  document.getElementById('messages').append(turn);
+  appendUserTurn(prompt,'fixture-'+window.__pmFixture.submissions);
   editor.replaceChildren(document.createElement('p'));
 });
 </script></body></html>`;
@@ -257,12 +280,20 @@ try{
   assert.equal(continued.results.length,1);
   assert.equal(continued.results[0].ok,true);
   assert.equal(continued.results[0].id,existingId);
+  assert.equal(continued.results[0].verificationSource,'destination',
+    'Real document replacement must recover from the saved baseline, not an original script callback');
+  assert.equal(continued.results[0].submitMethod,'observed');
   const existingPages=context.pages().filter(p=>p.url()===existingUrl);
   assert.ok(existingPages.length>0,'existing conversation opened in browser');
   const sent=await existingPages.at(-1).locator('[data-message-author-role="user"]').allTextContents();
   assert.deepEqual(sent,['PM browser smoke: continue existing.']);
-  assert.equal(await existingPages.at(-1).locator('#effort-trigger').getAttribute('data-selected-reasoning-effort'),
-    'High','PM actually selects High in the live Chromium picker');
+  const replaced=await existingPages.at(-1).evaluate(()=>({
+    type:performance.getEntriesByType('navigation')[0]?.type,
+    witness:window.__pmFixture.reloadedWitness===true,
+    pending:sessionStorage.getItem('pm-fixture:accepted-before-reload')
+  }));
+  assert.deepEqual(replaced,{type:'reload',witness:true,pending:null},
+    'Require a new document with the one-time synthetic witness handoff consumed');
 
   const seeded=await send('PM_START',{tabId:projectTabId,config:{
     mode:'fleet-start',target:1,newCount:1,fleetTemplate:'brainswarm',
@@ -276,6 +307,10 @@ try{
   assert.equal(fleet.results[0].ok,true);
   assert.equal(fleet.results[0].kind,'new');
   assert.equal(fleet.results[0].id,'seeded-fixture-1');
+  const seededPage=context.pages().find(p=>p.url()===origin+'/g/'+projectId+'/c/seeded-fixture-1');
+  assert.ok(seededPage,'Fleet SPA destination exists');
+  assert.equal(await seededPage.locator('#effort-trigger').getAttribute('data-selected-reasoning-effort'),
+    'High','PM actually selects High in the live Chromium picker');
   const fleetInfo=await send('PM_GET_FLEET',{tabId:projectTabId});
   assert.equal(fleetInfo.fleet.threads.length,1);
   assert.equal(fleetInfo.fleet.threads[0].roleName,'Systems Architect');
