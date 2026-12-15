@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dispatch Atlas · Agent reliability lab</title>
+<style>
+:root{color-scheme:dark;--bg:#101419;--panel:#171e25;--line:#303b46;--ink:#edf2f6;--muted:#a7b5c2;--accent:#85d9cf;--bad:#ffada6;--ok:#a9e4b1}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:40px 24px 64px}h1{font-size:clamp(38px,7vw,72px);line-height:1;letter-spacing:-.06em;margin:12px 0 20px}h2{font-size:20px;letter-spacing:-.025em;margin:0 0 14px}p{margin:0 0 14px}.eyebrow{color:var(--accent);font-size:11px;letter-spacing:.17em;text-transform:uppercase;font-weight:700}.lead{max-width:700px;color:var(--muted);font-size:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:20px;margin-top:16px}.controls{display:flex;flex-wrap:wrap;gap:18px;align-items:end}.controls label{display:grid;gap:6px;min-width:180px;flex:1}label,th,.sub{font-size:12px;color:var(--muted)}select,button,input{font:inherit}select,button{background:#222c35;color:var(--ink);border:1px solid #42515f;border-radius:8px;padding:10px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0 0}.metric{padding:13px;background:#10171d;border-radius:9px}.metric strong{display:block;font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:-.05em}.good{color:var(--ok)}.bad{color:var(--bad)}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:530px;text-align:left}td,th{padding:10px 7px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}tr:last-child td{border-bottom:0}.trace-controls{display:flex;align-items:center;gap:10px;margin:14px 0}.trace-controls input{min-width:0;flex:1;accent-color:var(--accent)}.trace{list-style:none;padding:0;margin:12px 0;max-height:230px;overflow:auto}.trace li{color:var(--muted);padding:5px 9px;border-left:2px solid var(--line);font-size:13px}.trace li.active{color:var(--ink);border-color:var(--accent);background:#22333a}.state{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.state div{padding:10px;background:#10171d;border-radius:7px;overflow-wrap:anywhere}.state b{display:block;font-size:16px}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}.world{border:1px solid var(--line);border-radius:9px;padding:14px}.world ol{padding-left:20px;font-size:13px;color:var(--muted)}.note{color:var(--muted);font-size:13px;margin-top:14px}.rule{color:var(--accent);font-weight:600}details summary{cursor:pointer}footer{margin-top:24px;color:var(--muted);font-size:12px}@media(max-width:560px){main{padding:26px 15px 42px}.panel{padding:15px}.metrics,.state{gap:6px}.metric{padding:9px}.metric strong{font-size:21px}.state b{font-size:14px}.split{grid-template-columns:1fr}}
+</style></head><body><main>
+<div class="eyebrow">Research instrument / 01 · finite-state verification</div><h1>Dispatch Atlas</h1><p class="lead">An interactive model checker for agent actions that might have succeeded while the acknowledgment was lost. Explore retries, crashes and delayed delivery before trusting an automation protocol.</p>
+<section class="panel"><h2>01 / Configure the protocol</h2><div class="controls"><label>Recovery policy<select id="policy"><option value="retry">Blind retry</option><option value="pause">Persist intent, then pause</option><option value="idempotent">Retry with atomic server deduplication</option><option value="optimistic">Assume success (negative control)</option></select></label><label>Maximum transmission attempts<select id="limit"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label></div><p id="policy-desc" class="note"></p><div class="metrics" aria-live="polite"><div class="metric"><span class="sub">Reachable states</span><strong id="states">—</strong></div><div class="metric"><span class="sub">Transitions</span><strong id="edges">—</strong></div><div class="metric"><span class="sub">Safety violations</span><strong id="result">—</strong></div></div></section>
+<section class="panel"><h2>02 / Compare recovery policies</h2><div class="scroll"><table><thead><tr><th>Policy</th><th>States</th><th>At most one effect</th><th>No false success</th></tr></thead><tbody id="matrix"></tbody></table></div><p class="note">A pass means no violating reachable state exists in this finite model at the selected attempt bound. State counts are not probabilities.</p></section>
+<section class="panel"><h2>03 / Shortest counterexample</h2><label>Invariant <select id="invariant"><option value="duplicate">At most one server effect</option><option value="falseSuccess">No false completion</option></select></label><p id="trace-caption" class="note" aria-live="polite"></p><div id="trace-box"><div class="trace-controls"><button id="prev" aria-label="Previous step">←</button><input id="step" type="range" min="0" max="0" value="0" aria-label="Counterexample step"><button id="next" aria-label="Next step">→</button><span id="step-number" class="sub"></span></div><div id="state" class="state"></div><ol class="trace" id="trace"></ol></div></section>
+<section class="panel"><h2>04 / The ambiguity frontier</h2><p>Two reachable worlds have identical durable intent, identical attempt count, and no surviving acknowledgment. Their server effects differ. The agent cannot infer which world it is in from that client state.</p><div id="worlds" class="split"></div><p class="note"><span class="rule">Design consequence:</span> Without authoritative reconciliation or atomic idempotency, retrying may duplicate the action; pausing avoids another transmission but sacrifices progress.</p></section>
+<section class="panel"><details><summary>Model contract and limitations</summary><p class="note">One logical action; 1–5 transmissions; one worker; durable intent and completion; each transmission is accepted or dropped once; acknowledgments may be delayed or lost; pending transmissions survive worker crashes; crash discards volatile observation. Matching acknowledgments attest a committed effect. Server deduplication is idealized: atomic, durable, scoped to one stable action key. Breadth-first search deduplicates complete states and exhausts the finite reachable graph, including cycles. No liveness or probability is established. This is an independent abstract model, not a proof of PM, Chromium, or any live website. No network access or account interaction is performed by this page.</p></details></section><footer>Dispatch Atlas · dependency-free · local computation · no telemetry</footer></main>
+<script id="engine">
+const Atlas = (() => {
+  const policies = ['retry', 'pause', 'idempotent', 'optimistic'];
+  const initial = () => ({phase:'ready', worker:'idle', issued:0, pending:0, ack:0, effects:0});
+  const key = s => [s.phase,s.worker,s.issued,s.pending,s.ack,s.effects].join('|');
+  const recover = (policy, s, limit) => {
+    if (policy === 'optimistic') return {phase:'done',worker:'idle'};
+    if (policy === 'pause' || s.issued >= limit) return {phase:'paused',worker:'idle'};
+    return {phase:'ready',worker:'idle'};
+  };
+  function next(s, policy, limit) {
+    const out = [], add = (event, patch) => out.push({event,state:{...s,...patch}});
+    if (s.worker === 'offline') {
+      add('Restart worker', s.phase === 'intent' ? recover(policy,s,limit) : {worker:'idle'});
+    } else if (s.phase === 'ready' && s.worker === 'idle' && s.issued < limit) {
+      add('Persist intent', {phase:'intent',worker:'prepared'});
+    } else if (s.phase === 'intent') {
+      if (s.worker === 'prepared' && s.issued < limit)
+        add('Transmit attempt '+(s.issued+1), {issued:s.issued+1,pending:s.pending|(1<<s.issued),worker:'waiting'});
+      if (s.worker === 'waiting') {
+        const bit=1<<(s.issued-1);
+        if (s.ack & bit) add('Observe matching acknowledgment', {ack:s.ack&~bit,worker:'observed'});
+        add('Timeout without witness', recover(policy,s,limit));
+      }
+      if (s.worker === 'observed') add('Persist verified completion', {phase:'done',worker:'idle'});
+    }
+    if (s.worker !== 'offline' && (s.phase === 'ready' || s.phase === 'intent'))
+      add('Worker crashes; durable state survives', {worker:'offline'});
+    for (let i=0;i<s.issued;i++) {
+      const bit=1<<i;
+      if (s.pending & bit) {
+        add('Server accepts attempt '+(i+1), {pending:s.pending&~bit,ack:s.ack|bit,effects:policy==='idempotent'?1:s.effects+1});
+        add('Network drops attempt '+(i+1), {pending:s.pending&~bit});
+      }
+      if (s.ack & bit) add('Lose acknowledgment '+(i+1), {ack:s.ack&~bit});
+    }
+    return out;
+  }
+  function explore(policy, limit=3) {
+    if (!policies.includes(policy) || !Number.isInteger(limit) || limit<1 || limit>5) throw Error('Invalid model configuration');
+    const first=initial(), nodes=[{state:first,parent:-1,event:'Initial state'}], seen=new Map([[key(first),0]]);
+    const bad={duplicate:null,falseSuccess:null}, counts={done:0,paused:0}, worlds=new Map();
+    let edges=0, ambiguity=null;
+    for (let cursor=0;cursor<nodes.length;cursor++) {
+      const s=nodes[cursor].state;
+      if (s.effects>1 && bad.duplicate===null) bad.duplicate=cursor;
+      if (s.phase==='done' && s.effects===0 && bad.falseSuccess===null) bad.falseSuccess=cursor;
+      if (s.phase==='done') counts.done++;
+      if (s.phase==='paused') counts.paused++;
+      // Two worlds with the same durable intent and attempt count, no message
+      // in flight and no surviving acknowledgment, but different server effects.
+      if (s.phase==='intent' && s.worker==='offline' && !s.pending && !s.ack && s.issued>0) {
+        const pair=worlds.get(s.issued)||[null,null];
+        pair[s.effects===0?0:1] ??= cursor;
+        worlds.set(s.issued,pair);
+        if (!ambiguity && pair.every(i=>i!==null)) ambiguity=pair.slice();
+      }
+      for (const {event,state} of next(s,policy,limit)) {
+        edges++;
+        const k=key(state);
+        if (!seen.has(k)) { seen.set(k,nodes.length); nodes.push({state,parent:cursor,event}); }
+      }
+    }
+    const trace = i => {if(i===null)return null;const path=[];while(i>=0){const n=nodes[i];path.push({event:n.event,state:n.state});i=n.parent;}return path.reverse();};
+    return {policy,limit,states:nodes.length,edges,counts,violations:{duplicate:trace(bad.duplicate),falseSuccess:trace(bad.falseSuccess)},ambiguity:ambiguity&&ambiguity.map(trace)};
+  }
+  return {policies, initial, next, explore};
+})();
+</script>
+<script>
+'use strict';const $=id=>document.getElementById(id);const names={retry:'Blind retry',pause:'Fail closed',idempotent:'Idempotent retry',optimistic:'Assume success'};const desc={retry:'A missing witness resets intent and permits a new transmission.',pause:'Durable intent prevents retransmission after uncertainty; an operator must reconcile.',idempotent:'The same logical key makes repeated server acceptance produce at most one effect.',optimistic:'Deliberately broken policy: uncertainty is recorded as completion.'};let current=null;let path=null;function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}function bits(n){return Array.from({length:5},(_,i)=>i+1).filter(i=>n&(1<<(i-1))).join(', ')||'None';}function showStep(){if(!path)return;const i=Number($('step').value),s=path[i].state;$('step-number').textContent=i+' / '+(path.length-1);$('prev').disabled=i===0;$('next').disabled=i===path.length-1;const items=[['Durable state',s.phase],['Worker',s.worker],['Server effects',s.effects],['Transmissions',s.issued],['In flight',bits(s.pending)],['Acknowledgments',bits(s.ack)]];$('state').replaceChildren(...items.map(([k,v])=>{const d=el('div','');d.append(el('span',k,'sub'),el('b',v));return d;}));$('trace').replaceChildren(...path.map((n,j)=>el('li',j+' · '+n.event,j===i?'active':'')));}function showTrace(){path=current.violations[$('invariant').value];$('trace-box').hidden=!path;$('trace-caption').textContent=path?'Shortest witness: '+(path.length-1)+' transitions. Scrub the state at each step.':'No counterexample in the complete reachable graph for this model and bound.';if(path){$('step').max=path.length-1;$('step').value=path.length-1;showStep();}}function render(){const policy=$('policy').value,n=Number($('limit').value);const rows=Atlas.policies.map(p=>Atlas.explore(p,n));current=rows.find(r=>r.policy===policy);$('policy-desc').textContent=desc[policy];$('states').textContent=current.states.toLocaleString();$('edges').textContent=current.edges.toLocaleString();const fails=Object.values(current.violations).filter(Boolean).length;$('result').textContent=fails+' / 2';$('result').className=fails?'bad':'good';$('matrix').replaceChildren(...rows.map(r=>{const tr=el('tr','');tr.append(el('td',names[r.policy]),el('td',r.states.toLocaleString()),...['duplicate','falseSuccess'].map(k=>el('td',r.violations[k]?'FAIL · '+(r.violations[k].length-1)+' steps':'PASS',r.violations[k]?'bad':'good')));return tr;}));$('worlds').replaceChildren(...(current.ambiguity||[]).map((trace,i)=>{const box=el('div','','world'),s=trace.at(-1).state;box.append(el('div','WORLD '+(i?'B':'A'),'eyebrow'),el('h2',s.effects+' server effect'+(s.effects===1?'':'s')),el('p','Intent · offline · '+s.issued+' attempt(s)','sub'));const list=el('ol','');list.append(...trace.slice(1).map(x=>el('li',x.event)));box.append(list);return box;}));showTrace();document.documentElement.dataset.ready='true';}for(const id of ['policy','limit'])$(id).addEventListener('change',render);$('invariant').addEventListener('change',showTrace);$('step').addEventListener('input',showStep);$('prev').addEventListener('click',()=>{$('step').value=Number($('step').value)-1;showStep();});$('next').addEventListener('click',()=>{$('step').value=Number($('step').value)+1;showStep();});render();
+</script></body></html>

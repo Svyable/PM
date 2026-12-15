@@ -174,6 +174,12 @@ The critical 0.8 changes fix missing attempt tokens on all failure outcomes, kee
     .github/workflows/check.yml  — automated validation
     .github/workflows/pages.yml  — Pages deployment
 
+## Dispatch Atlas — agent reliability lab
+
+[Open the standalone model checker](docs/dispatch-atlas.html) in a browser (download the HTML and open it locally if GitHub does not render it). No extension install, server or external dependencies. Compare four recovery policies, exhaust the finite state graph for up to five transmissions, replay shortest counterexamples and inspect two indistinguishable crash-recovery worlds.
+
+Run `node --test tests/dispatch-atlas.test.mjs` to verify the model. The model assumes one logical action and atomic durable server deduplication in the idempotent policy. It is not a proof of the production PM implementation, unbounded liveness or real-site behavior.
+
 ## Verify and package
 
 Requires Node 20+ and no third-party npm dependencies.
